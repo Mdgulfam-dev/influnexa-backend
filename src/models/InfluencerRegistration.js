@@ -359,6 +359,32 @@ default:0,
   default: "",
   trim: true,
 }, 
+
+qcStatus: {
+  type: String,
+  enum: [
+    "PENDING_QC",
+    "IN_PROGRESS",
+    "VERIFIED",
+    "NEEDS_CORRECTION",
+    "REJECTED",
+    "NEEDS_UPDATE",
+    "ON_HOLD",
+  ],
+  default: "PENDING_QC",
+},
+qcRemark: {
+  type: String,
+  default: "",
+},
+qcCheckedBy: {
+  type: String,
+  default: "",
+},
+qcLastUpdatedAt: {
+  type: Date,
+  default: null,
+},
   },
   {
     timestamps: true,
