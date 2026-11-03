@@ -651,7 +651,18 @@ function registrationFilter(query, type) {
         ...valuesFilter(query.country, "country"),
         ...valuesFilter(query.state, "state"),
         ...valuesFilter(query.location, "city"),
-
+...(multiSelectValues(query.qcStatus).length
+  ? {
+      qcStatus: {
+        $in: [
+          ...multiSelectValues(query.qcStatus),
+          ...(multiSelectValues(query.qcStatus).includes("PENDING_QC")
+            ? ["", null]
+            : []),
+        ],
+      },
+    }
+  : {}),
         // Platform — supports multiple selections
         ...(multiSelectValues(
           query.whatAllPlatformsAreYouAvailableOn
@@ -1205,6 +1216,23 @@ function ticketPayload(body) {
   };
 }
 
+
+async function checkDuplicateTicketEmail(email, excludeId = null) {
+  const normalizedEmail = String(email || "").trim().toLowerCase();
+
+  if (!normalizedEmail) return false;
+
+  const filter = {
+    contactEmail: normalizedEmail,
+  };
+
+  if (excludeId) {
+    filter._id = { $ne: excludeId };
+  }
+
+  return Boolean(await BrandTicket.exists(filter));
+}
+
 async function nextTicketNumber() {
   const latest = await BrandTicket.findOne({ ticketNumber: /^BT-\d{5}$/ }).sort({ ticketNumber: -1 }).select("ticketNumber").lean();
   return `BT-${String((Number.parseInt(latest?.ticketNumber?.slice(3) || "0", 10) + 1)).padStart(5, "0")}`;
@@ -1236,6 +1264,16 @@ router.post("/brand-tickets", async (req, res, next) => {
       return res.status(400).json({ message: payload.error });
     }
 
+      const duplicateEmail = await checkDuplicateTicketEmail(
+      payload.value.contactEmail
+    );
+
+    if (duplicateEmail) {
+      return res.status(409).json({
+        message: "This email already has a brand ticket.",
+      });
+    }
+
     const loggedInUser = req.adminUser;
 
     const ticket = await BrandTicket.create({
@@ -1260,6 +1298,17 @@ router.post("/brand-tickets", async (req, res, next) => {
 router.patch("/brand-tickets/:id", async (req, res, next) => {
   try {
     const payload = ticketPayload(req.body); if (payload.error) return res.status(400).json({ message: payload.error });
+
+     const duplicateEmail = await checkDuplicateTicketEmail(
+      payload.value.contactEmail,
+      req.params.id
+    );
+
+    if (duplicateEmail) {
+      return res.status(409).json({
+        message: "This email already has a brand ticket.",
+      });
+    }
     const ticket = await BrandTicket.findByIdAndUpdate(req.params.id, payload.value, { new: true, runValidators: true });
     if (!ticket) return res.status(404).json({ message: "Brand ticket not found." });
     return res.json({ ticket });
@@ -1880,6 +1929,82 @@ router.patch("/brands/:id/status", async (req, res, next) => {
     res.json({ message: "Brand status updated.", brand });
   } catch (error) {
     next(error);
+  }
+});
+
+
+const allowedQCStatuses = [
+  "PENDING_QC",
+  "IN_PROGRESS",
+  "VERIFIED",
+  "NEEDS_CORRECTION",
+  "REJECTED",
+  "NEEDS_UPDATE",
+  "ON_HOLD",
+];
+
+const qcRemarkRequiredStatuses = [
+  "NEEDS_CORRECTION",
+  "REJECTED",
+  "NEEDS_UPDATE",
+  "ON_HOLD",
+];
+
+router.patch("/influencers/:id/qc", async (req, res, next) => {
+  try {
+    const { qcStatus, qcRemark = "" } = req.body;
+
+    if (!allowedQCStatuses.includes(qcStatus)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid QC status.",
+      });
+    }
+
+    const remark = String(qcRemark).trim();
+
+    if (
+      qcRemarkRequiredStatuses.includes(qcStatus) &&
+      !remark
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "A remark is required for this QC status.",
+      });
+    }
+
+    const influencer = await InfluencerRegistration.findById(
+      req.params.id
+    );
+
+    if (!influencer) {
+      return res.status(404).json({
+        success: false,
+        message: "Influencer registration not found.",
+      });
+    }
+
+    influencer.qcStatus = qcStatus;
+    influencer.qcRemark = remark;
+    influencer.qcCheckedBy =
+      req.adminUser?.name ||
+      req.adminUser?.email ||
+      "Admin";
+
+    // Update Last Updated only when QC becomes VERIFIED.
+    if (qcStatus === "VERIFIED") {
+      influencer.qcLastUpdatedAt = new Date();
+    }
+
+    await influencer.save();
+
+    return res.json({
+      success: true,
+      message: "Influencer QC status updated successfully.",
+      influencer,
+    });
+  } catch (error) {
+    return next(error);
   }
 });
 
