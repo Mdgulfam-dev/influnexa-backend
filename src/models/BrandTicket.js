@@ -38,5 +38,10 @@ createdByEmail: {
 
 brandTicketSchema.index({ status: 1, createdAt: -1 });
 brandTicketSchema.index({ brandName: 1, campaignName: 1 });
+// ONE EMAIL = ONE BRAND TICKET
+brandTicketSchema.index(
+  { contactEmail: 1 },
+  { unique: true }
+);
 
 export default mongoose.model("BrandTicket", brandTicketSchema);
