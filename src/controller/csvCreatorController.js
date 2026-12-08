@@ -1341,6 +1341,7 @@ const {
   instagramUsername,
   instagramProfileLink,
   instagramFollowersRange,
+  customInstagramFollowers,  
  
 
   categories,
@@ -1465,6 +1466,56 @@ if (instagramFollowersRange) {
       .map(item => item.trim())
   };
 }
+
+// ==============================
+// CUSTOM INSTAGRAM FOLLOWERS
+// "4k" → 4000, "4k-10k" → between, "4k-" → 4000 and above
+// ==============================
+if (customInstagramFollowers?.trim()) {
+  // "4k" -> 4000, "1.5m" -> 1500000, "3456" -> 3456
+  const parseFollowers = (text) => {
+    const m = String(text).trim().toLowerCase().match(/^(\d+(?:\.\d+)?)([km])?$/);
+    if (!m) return null;
+    const multiplier = m[2] === "k" ? 1000 : m[2] === "m" ? 1000000 : 1;
+    return Math.round(Number(m[1]) * multiplier);
+  };
+
+  const raw = customInstagramFollowers.trim().replace(/\s+/g, "");
+  const hasDash = raw.includes("-");
+  const [firstText, secondText] = raw.split("-");
+
+  const first = parseFollowers(firstText);
+  const second = hasDash && secondText ? parseFollowers(secondText) : null;
+
+  const followersExpr = {
+    $convert: { input: "$exactFollowers", to: "double", onError: 0, onNull: 0 },
+  };
+
+  let followersCondition = null;
+
+  if (first !== null) {
+    if (!hasDash) {
+      followersCondition = { $eq: [followersExpr, first] };
+    } else if (!secondText) {
+      followersCondition = { $gte: [followersExpr, first] };
+    } else if (second !== null) {
+      followersCondition = {
+        $and: [
+          { $gte: [followersExpr, Math.min(first, second)] },
+          { $lte: [followersExpr, Math.max(first, second)] },
+        ],
+      };
+    }
+  }
+
+  if (followersCondition) {
+    filter.$and = [
+      ...(filter.$and || []),
+      { $expr: followersCondition },
+    ];
+  }
+}
+
 // Exact Followers Filter
 // if (req.query.exactFollowers?.trim()) {
 //   filter.$expr = {
