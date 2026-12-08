@@ -381,6 +381,13 @@ qcCheckedBy: {
   type: String,
   default: "",
 },
+
+performanceRating: {
+  type: Number,
+  min: 1,
+  max: 10,
+  default: null,
+},
 qcLastUpdatedAt: {
   type: Date,
   default: null,
