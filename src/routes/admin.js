@@ -626,6 +626,32 @@ function buildInfluencerAgeFilter(age) {
 }
 
 
+function customFollowersFilter(value) {
+  const raw = String(value || "").trim().replace(/\s+/g, "");
+  if (!raw) return {};
+
+  const parse = (t) => {
+    const m = String(t).toLowerCase().match(/^(\d+(?:\.\d+)?)([km])?$/);
+    return m ? Math.round(Number(m[1]) * (m[2] === "k" ? 1e3 : m[2] === "m" ? 1e6 : 1)) : null;
+  };
+
+  const hasDash = raw.includes("-");
+  const [a, b] = raw.split("-");
+  const first = parse(a);
+  const second = hasDash && b ? parse(b) : null;
+  const followers = { $convert: { input: "$exactFollowers", to: "double", onError: 0, onNull: 0 } };
+
+  let cond = null;
+  if (first !== null) {
+    if (!hasDash) cond = { $eq: [followers, first] };
+    else if (!b) cond = { $gte: [followers, first] };
+    else if (second !== null) cond = { $and: [{ $gte: [followers, Math.min(first, second)] }, { $lte: [followers, Math.max(first, second)] }] };
+  }
+
+  return cond ? { $expr: cond } : {};
+}
+
+
 
 function registrationFilter(query, type) {
   const isBrand = type === "brands";
@@ -833,6 +859,8 @@ function registrationFilter(query, type) {
 
     // Country / Industry / Influencer filters
     ...facets,
+     // Custom Instagram followers (influencers only)
+    ...(!isBrand ? customFollowersFilter(query.customInstagramFollowers) : {}),
 
     // Date filter
     ...dateRangeFilter(query),
@@ -2003,6 +2031,27 @@ router.patch("/influencers/:id/qc", async (req, res, next) => {
       message: "Influencer QC status updated successfully.",
       influencer,
     });
+  } catch (error) {
+    return next(error);
+  }
+});
+router.patch("/influencers/:id/performance-rating", async (req, res, next) => {
+  try {
+    const raw = req.body.performanceRating;
+    const rating = raw === null || raw === "" || raw === undefined ? null : Number(raw);
+
+    if (rating !== null && (!Number.isInteger(rating) || rating < 1 || rating > 10)) {
+      return res.status(400).json({ success: false, message: "Rating must be between 1 and 10." });
+    }
+
+    const influencer = await InfluencerRegistration.findByIdAndUpdate(
+      req.params.id,
+      { performanceRating: rating },
+      { new: true }
+    );
+
+    if (!influencer) return res.status(404).json({ success: false, message: "Influencer registration not found." });
+    return res.json({ success: true, influencer });
   } catch (error) {
     return next(error);
   }
